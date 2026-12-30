@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Secure Login</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f2f5f8;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .login-box {
+      background: #fff;
+      width: 320px;
+      padding: 28px;
+      border-radius: 8px;
+      box-shadow: 0 3px 14px rgba(0,0,0,.12);
+    }
+    h2 { text-align: center; margin-top: 0; color: #263746; }
+    label { display: block; margin: 14px 0 6px; }
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #bbb;
+      border-radius: 4px;
+    }
+    button {
+      margin-top: 16px;
+      width: 100%;
+      padding: 10px;
+      border: 0;
+      border-radius: 4px;
+      background: #1769aa;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover { background: #105487; }
+    #message { margin-top: 14px; text-align: center; min-height: 20px; }
+    #dashboard { display: none; text-align: center; }
+    .hint { color: #555; font-size: 12px; margin-top: 14px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <main class="login-box">
+    <section id="loginSection">
+      <h2>Login</h2>
+      <form id="loginForm" novalidate>
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username">
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password">
+
+        <button id="loginButton" type="submit">Login</button>
+        <button id="clearButton" type="reset" style="background:#687782;margin-top:8px;">Clear</button>
+      </form>
+      <p id="message" role="status" aria-live="polite"></p>
+      <p class="hint">Demo credentials: student / Demo@123</p>
+    </section>
+
+    <section id="dashboard">
+      <h2>Welcome</h2>
+      <p id="welcomeMessage">You are logged in.</p>
+      <p id="sessionStatus" role="status">Session expires after 5 minutes of inactivity.</p>
+      <p id="countdown" aria-live="polite" style="font-weight:bold;color:#1769aa;font-size:20px;">Time remaining: 05:00</p>
+      <button id="logoutButton" type="button">Logout</button>
+    </section>
+  </main>
+
+  <script>
+    const loginForm = document.getElementById('loginForm');
+    const usernameInput = document.getElementById('username');
+    const passwordInput = document.getElementById('password');
+    const message = document.getElementById('message');
+    const loginSection = document.getElementById('loginSection');
+    const dashboard = document.getElementById('dashboard');
+    const sessionStatus = document.getElementById('sessionStatus');
+    const countdown = document.getElementById('countdown');
+
+    const DEMO_USERNAME = 'student';
+    const DEMO_PASSWORD = 'Demo@123';
+    const SESSION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+    let loggedIn = false;
+    let sessionDeadline = 0;
+    let countdownInterval = null;
+
+    function looksLikeSqlInjection(value) {
+      const patterns = [
+        /(\bor\b|\band\b)\s+['"]?\w+['"]?\s*=\s*['"]?\w+/i,
+        /--|\/\*|\*\//,
+        /;\s*(select|insert|update|delete|drop|alter)\b/i,
+        /\bunion\s+select\b/i
+      ];
+      return patterns.some(pattern => pattern.test(value));
+    }
+
+    function showMessage(text, isError = true) {
+      message.textContent = text;
+      message.style.color = isError ? '#b00020' : '#18733b';
+    }
+
+    loginForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
+
+      if (!username || !password) {
+        showMessage('Please enter both username and password.');
+        return;
+      }
+
+      if (looksLikeSqlInjection(username) || looksLikeSqlInjection(password)) {
+        showMessage('Suspicious input detected. Login rejected.');
+        return;
+      }
+
+      if (username === DEMO_USERNAME && password === DEMO_PASSWORD) {
+        loggedIn = true;
+        loginSection.style.display = 'none';
+        dashboard.style.display = 'block';
+        showMessage('');
+        resetSessionDeadline();
+        startCountdown();
+      } else {
+        showMessage('Invalid username or password.');
+      }
+    });
+
+    function resetSessionDeadline() {
+      if (!loggedIn) return;
+      sessionDeadline = Date.now() + SESSION_TIMEOUT_MS;
+      sessionStatus.textContent = 'Session expires after 5 minutes of inactivity.';
+      updateCountdown();
+    }
+
+    function startCountdown() {
+      stopCountdown();
+      updateCountdown();
+      countdownInterval = setInterval(updateCountdown, 250);
+    }
+
+    function updateCountdown() {
+      if (!loggedIn) return;
+
+      const remainingMs = sessionDeadline - Date.now();
+
+      if (remainingMs <= 0) {
+        expireSession();
+        return;
+      }
+
+      const totalSeconds = Math.ceil(remainingMs / 1000);
+      const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const seconds = String(totalSeconds % 60).padStart(2, '0');
+
+      countdown.textContent = `Time remaining: ${minutes}:${seconds}`;
+    }
+
+    function stopCountdown() {
+      if (countdownInterval !== null) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+      }
+    }
+
+    function expireSession() {
+      if (!loggedIn) return;
+
+      loggedIn = false;
+      stopCountdown();
+      sessionDeadline = 0;
+      dashboard.style.display = 'none';
+      loginSection.style.display = 'block';
+      loginForm.reset();
+      countdown.textContent = 'Time remaining: 00:00';
+      showMessage('Session expired after 5 minutes of inactivity. Please log in again.');
+    }
+
+    // Reset the deadline only for real user activity while the dashboard is open.
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(eventName => {
+      dashboard.addEventListener(eventName, function () {
+        resetSessionDeadline();
+      }, { passive: true });
+    });
+
+    document.getElementById('logoutButton').addEventListener('click', function () {
+      loggedIn = false;
+      stopCountdown();
+      sessionDeadline = 0;
+      dashboard.style.display = 'none';
+      loginSection.style.display = 'block';
+      loginForm.reset();
+      countdown.textContent = 'Time remaining: 00:00';
+      showMessage('You have been logged out.', false);
+    });
+
+    document.getElementById('clearButton').addEventListener('click', function () {
+      showMessage('');
+    });
+
+    // Re-check immediately when the user returns to the browser tab.
+    document.addEventListener('visibilitychange', function () {
+      if (loggedIn && !document.hidden) updateCountdown();
+    });
+  </script>
+</body>
+</html>
